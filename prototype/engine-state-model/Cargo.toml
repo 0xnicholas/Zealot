@@ -1,0 +1,8 @@
+[package]
+name = "zealot-prototype-engine-state"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "THROWAWAY PROTOTYPE for wayfinder #27 — host-side Engine Core scheduling / KV Cache state model. Never merged."
+
+[dependencies]
