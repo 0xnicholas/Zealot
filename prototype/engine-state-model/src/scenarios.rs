@@ -266,7 +266,7 @@ fn preempt() {
     let mut s = Sim::new(Config {
         num_blocks: 8,
         token_budget: 16,
-        prefill_sub_budget: 16,
+        prefill_sub_budget: 15,
         max_active: 4,
         cache_capacity: 4,
         kv_watermark: 0.1,
@@ -275,7 +275,7 @@ fn preempt() {
     header(
         &mut s,
         "四个请求各自 Decode 到需要第 3 块时 KV（8 块）耗尽 → 抢占 FCFS 尾端 → 完成后按年龄恢复并重算",
-        "block 16 / 8 块（128 Token）/ 活跃 4 / LRU 4 / 水位 0.1 / max_new 24",
+        "block 16 / 8 块（128 Token）/ 总预算 16 / 子预算 15 / 活跃 4 / LRU 4 / 水位 0.1 / max_new 24",
     );
     let ids: Vec<ReqId> = (0..4).map(|_| s.admit(20, 24, 0)).collect();
     s.quiet = true;
@@ -342,7 +342,7 @@ fn output_blocked() {
     let mut s = Sim::new(Config {
         num_blocks: 4,
         token_budget: 8,
-        prefill_sub_budget: 8,
+        prefill_sub_budget: 7,
         max_active: 2,
         cache_capacity: 2,
         output_timeout_ticks: 4,
@@ -482,6 +482,7 @@ fn s_d() {
     for (name, cfg) in [
         ("token_budget = 0", Config { token_budget: 0, ..Default::default() }),
         ("prefill_sub_budget 64 > token_budget 32", Config { token_budget: 32, prefill_sub_budget: 64, ..Default::default() }),
+        ("prefill_sub_budget 32 == token_budget 32（Decode 会饿死）", Config { token_budget: 32, prefill_sub_budget: 32, ..Default::default() }),
         ("prefill_sub_budget = 0", Config { prefill_sub_budget: 0, ..Default::default() }),
         ("max_active = 0", Config { max_active: 0, ..Default::default() }),
         ("cache_capacity 16 > num_blocks 12", Config { cache_capacity: 16, ..Default::default() }),

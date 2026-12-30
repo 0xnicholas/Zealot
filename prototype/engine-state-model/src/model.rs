@@ -6,7 +6,7 @@
 //! 本模块是纯状态模型（无 I/O）：所有决策返回 `Command`，由 sim.rs 中的模拟 Worker /
 //! 客户端消费。验证后可作为 `zealot-engine` 状态机与正确性门禁的种子。
 //!
-//! 对 #22 未明说之处的取舍（待裁决，见 #27 评论）：
+//! 对 #22 未明说之处的取舍（已在 #27 Resolution 中确认，2026-12-30）：
 //! - Running 按到达序统一循环：最老 Prefilling 保留至多一个子预算，Decode 只用非保留预算，
 //!   保留份额的剩余让给 Decode；每步 Prefill 总量 ≤ 子预算，年轻 Prefill 只能用剩余预算。
 //! - 受害者只从请求者之后（更年轻、尚未调度）的 Running 选；请求者自身已是尾端且仍分不到块
@@ -83,8 +83,10 @@ impl Config {
         if self.prefill_sub_budget == 0 {
             return Err("prefill_sub_budget 必须大于 0，否则 Prefill 永远无法推进".into());
         }
-        if self.prefill_sub_budget > self.token_budget {
-            return Err("prefill_sub_budget 不得超过 token_budget".into());
+        if self.prefill_sub_budget >= self.token_budget {
+            return Err(
+                "prefill_sub_budget 必须小于 token_budget，否则任何 Prefill 进行期间 Decode 完全饿死".into(),
+            );
         }
         if self.max_active == 0 {
             return Err("max_active 必须大于 0".into());
