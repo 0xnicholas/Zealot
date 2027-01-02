@@ -19,6 +19,11 @@
 #![allow(dead_code)]
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// `--digests <n>` 覆盖所有场景的 event_delay（用于 #41 的 D=1 等价基线：旧路径在 event_delay=0 下
+/// 与新协议「BatchOutput 到达即写完成」语义对齐）。
+pub static EVENT_DELAY_OVERRIDE: AtomicU64 = AtomicU64::new(2);
 
 pub type ReqId = u32;
 pub type Gen = u32;
@@ -63,7 +68,7 @@ impl Default for Config {
             kv_watermark: 0.1,
             cache_capacity: 4,
             output_timeout_ticks: 5,
-            event_delay: 2,
+            event_delay: EVENT_DELAY_OVERRIDE.load(Ordering::Relaxed),
             namespace: 0x5A_EA_10,
         }
     }

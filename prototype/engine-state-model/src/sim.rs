@@ -47,6 +47,9 @@ pub fn make_prompt(seed: u64, len: usize, prefix: usize) -> Vec<TokenId> {
         .collect()
 }
 
+/// `--digests` 模式下全局静默（场景函数内部自建 Sim）。
+pub static GLOBAL_SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub struct Sim {
     pub eng: Engine,
     pub worker: Worker,
@@ -56,6 +59,8 @@ pub struct Sim {
     /// true：不打印，只记录 trace（用于可复现 digest）。
     pub silent: bool,
     pub trace: Vec<String>,
+    /// 规范化状态轨迹（与日志措辞无关）：每步一条状态/账目快照 + 交付/响应事件顺序。
+    pub canon: Vec<String>,
     last_batch_id: Option<u64>,
 }
 
@@ -73,16 +78,54 @@ impl Sim {
             quiet: false,
             silent: false,
             trace: Vec::new(),
+            canon: Vec::new(),
             last_batch_id: None,
         })
     }
 
     pub fn say(&mut self, s: impl AsRef<str>) {
         let s = s.as_ref().to_string();
-        if !self.silent {
+        if !self.silent && !GLOBAL_SILENT.load(std::sync::atomic::Ordering::Relaxed) {
             println!("{s}");
         }
         self.trace.push(s);
+    }
+
+    /// 规范化快照：tick、块账目、LRU、每请求（状态/已算/生成/已交付/块表）、关键指标。
+    /// 不含代际与协议报文措辞：#31 §7 完成也递增代际，而代际只决定输出是否被接受，
+    /// 在 D=1 下与旧原型的「状态判定」产生完全相同的接受/丢弃结果。
+    pub fn canonical_line(&mut self) {
+        let (free, live, cached, retiring) = self.eng.block_counts();
+        let mut line = format!(
+            "t{} b{}/{}/{}/{} lru{:?}",
+            self.eng.now, free, live, cached, retiring,
+            self.eng.lru.iter().collect::<Vec<_>>()
+        );
+        for r in &self.eng.reqs {
+            line.push_str(&format!(
+                " #{}:{}:{}:{}:{}:{:?}",
+                r.id, r.state.label(), r.computed, r.generated.len(), r.delivered, r.blocks
+            ));
+        }
+        let m = &self.eng.metrics;
+        line.push_str(&format!(
+            " m{}/{}/{}/{}/{}/{}/{}/{}",
+            m.late_outputs, m.preemptions, m.hit_blocks, m.evictions, m.finished, m.fails, m.timeouts, m.recomputed_tokens
+        ));
+        self.canon.push(line);
+    }
+
+    pub fn canonical_digest(&self) -> u64 {
+        let mut h = 0x811c_9dc5_49b2_11a1_u64;
+        for line in &self.canon {
+            for b in line.bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+            h ^= 0x0a;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        h
     }
 
     // ---------- 动作（每个动作之后都可 show） ----------
@@ -167,6 +210,12 @@ impl Sim {
 
     fn flush_cmds(&mut self) {
         for c in std::mem::take(&mut self.eng.cmds) {
+            match &c {
+                Command::Deliver { req, tokens, .. } => self.canon.push(format!("D#{req}:{tokens:?}")),
+                Command::Respond { req, status, .. } => self.canon.push(format!("R#{req}:{status:?}")),
+                Command::Finish { req, .. } => self.canon.push(format!("F#{req}")),
+                _ => {}
+            }
             self.say(format!("   → {}", fmt_cmd(&c)));
         }
     }
@@ -233,6 +282,7 @@ impl Sim {
         if !self.quiet {
             self.show();
         }
+        self.canonical_line();
     }
 
     pub fn steps(&mut self, n: usize) {

@@ -3,6 +3,10 @@
 
 use crate::model::*;
 use crate::sim::{make_prompt, Sim};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 最近一个结束的场景的规范化 digest（`--digests` 模式读取）。
+pub static LAST_CANON: AtomicU64 = AtomicU64::new(0);
 
 pub const SCENARIOS: &[(&str, &str)] = &[
     ("starvation", "长 Prefill 与持续 Decode 的防饿死（以及年轻 Prefill 的队头等待）"),
@@ -48,6 +52,7 @@ fn header(s: &mut Sim, title: &str, setup: &str) {
 
 fn footer(s: &mut Sim, observe: &[&str]) {
     s.say(s.metrics_line());
+    LAST_CANON.store(s.canonical_digest(), Ordering::Relaxed);
     s.say("  应观察到：");
     for o in observe {
         s.say(format!("   - {o}"));
@@ -381,7 +386,7 @@ fn output_blocked() {
 
 fn cancel_late() {
     let mut s = Sim::new(Config {
-        event_delay: 2,
+        event_delay: EVENT_DELAY_OVERRIDE.load(Ordering::Relaxed),
         num_blocks: 6,
         ..Default::default()
     });
@@ -521,7 +526,7 @@ pub fn stress(seed: u64, ticks: usize, silent: bool) -> (u64, usize, Metrics) {
         max_waiting: 4,
         cache_capacity: 4,
         output_timeout_ticks: 4,
-        event_delay: 2,
+        event_delay: EVENT_DELAY_OVERRIDE.load(Ordering::Relaxed),
         ..Default::default()
     });
     s.silent = silent;
@@ -559,6 +564,7 @@ pub fn stress(seed: u64, ticks: usize, silent: bool) -> (u64, usize, Metrics) {
         s.step();
         violations += s.eng.violations.len();
     }
+    LAST_CANON.store(s.canonical_digest(), Ordering::Relaxed);
     (s.digest(), violations, s.eng.metrics.clone())
 }
 

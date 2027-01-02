@@ -36,6 +36,21 @@ fn main() {
         scenarios::all();
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--digests") {
+        let d = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(2);
+        model::EVENT_DELAY_OVERRIDE.store(d, std::sync::atomic::Ordering::Relaxed);
+        sim::GLOBAL_SILENT.store(true, std::sync::atomic::Ordering::Relaxed);
+        println!("canonical digests（event_delay = {d}）");
+        for name in ["starvation", "budget", "cache-hit", "lru-cancel", "preempt", "output-blocked", "cancel-late"] {
+            scenarios::run(name);
+            println!("  {name:<14} {:016x}", scenarios::LAST_CANON.load(std::sync::atomic::Ordering::Relaxed));
+        }
+        for seed in [7u64, 8, 9] {
+            scenarios::stress(seed, 150, true);
+            println!("  stress-{seed:<7} {:016x}", scenarios::LAST_CANON.load(std::sync::atomic::Ordering::Relaxed));
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--stress") {
         let seed = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(7);
         let ticks = args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(200);
